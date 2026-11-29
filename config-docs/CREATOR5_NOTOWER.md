@@ -27,9 +27,11 @@ line (`; poop=0.05`, the `;` is optional) and it uses more than one tool.
 1. `C5_PRINT_START` clears notower, then arms it at the very end of print start,
    after the purge lines and the first tool's pickup. It's armed only with
    `POOP` and more than one tool in `TOOLS` and the slicer's `USED_TOOLS`. Print
-   start keeps each head's print temperature (`HOTEND`, `HOTEND0..3`) and
-   density for it. Like the other per-tool values, `DENSITY<n>` follows AFC's
-   colour-to-head map.
+   start keeps each head's print temperature for it: `PRINT_TEMP0..3`, which
+   OpenCreator Send takes from the slicer's `nozzle_temperature` (after the
+   first layer), else the first-layer `HOTEND`/`HOTEND0..3` for files sent
+   without it. It also keeps each head's density. Like the other per-tool
+   values, `PRINT_TEMP<n>` and `DENSITY<n>` follow AFC's colour-to-head map.
 2. AFC's `custom_tool_swap` is `_OC_TOOL_SWAP T=<n>` in
    `printer.afc-standalone.cfg`. It runs `C5_TOOL_SELECT`, then
    `_OC_NOTOWER_PURGE` when notower is armed and the print is running (not
@@ -39,14 +41,15 @@ line (`; poop=0.05`, the `;` is optional) and it uses more than one tool.
      `travel_accel`. The bucket is on the frame and the head only moves in XY,
      so the print position is kept; the move only ever raises Z (to `safe_z`
      when lower), never brings the bed up;
-   - heats the tool to its print temperature, or its current target if
-     higher, and waits until it's within 2 °C. It heats at the bucket, so ooze
-     lands there;
-   - purges `grams / density / filament area` mm, in moves of at most 100 mm
-     (`max_extrude_only_distance` is 500), at `flow` mm³/s;
-   - retracts `retract` mm, against oozing on the way back;
-   - runs the part cooling fan at full for `cool_time` seconds, so the purge
-     sets in the bucket, then puts the fan back to the print's speed.
+   - heats the tool to that print temperature (its current target only when
+     there's none), so it doesn't purge hotter and then cool down on the print,
+     and waits until it's within 2 °C. It heats at the bucket, so ooze lands
+     there;
+   - runs the part cooling fan at full and purges `grams / density / filament
+     area` mm, in moves of at most 100 mm (`max_extrude_only_distance` is 500),
+     at `flow` mm³/s, so the purge sets in the bucket as it comes out;
+   - retracts `retract` mm, against oozing on the way back, puts the fan back
+     to the print's speed as the retract ends and leaves straight away.
 
    AFC then moves back to the print.
 4. `C5_PRINT_STOP` (the end of the print, and a cancel) clears notower.
@@ -65,7 +68,6 @@ In `[gcode_macro _OC_NOTOWER]` in `printer.creator5.cfg`:
 | `variable_travel_accel` | 20000 | trip to the bucket, mm/s² (`ACCEL`) |
 | `variable_flow` | 10.0 | purge flow, mm³/s |
 | `variable_retract` | 1.0 | retract after the purge, mm |
-| `variable_cool_time` | 3.0 | part fan at full after the purge, s |
 | `variable_default_density` | 1.24 | g/cm³ when the slicer gives no density (PLA) |
 
 `_OC_NOTOWER` on its own prints whether notower is armed and how much it purges.
