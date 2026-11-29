@@ -629,18 +629,19 @@ The lengths are variables on `[gcode_macro C5_FILAMENT_RUNOUT]`.
 
 **Infinite spool:** give a tool a backup in AFC (the lane's runout setting in
 Fluidd/Mainsail, or `SET_RUNOUT LANE=extruder RUNOUT=extruder2`). When that tool
-runs out, the print pauses and retracts the same way, then switches to the backup
-without asking: `C5_FILAMENT_RUNOUT TOOL=n TO=m` runs the same switch as the
-prompt's **Switch to Tm**. Later `Tn` commands in the file go to Tm (`SET_MAP`), and
-so do `M104`/`M109 Tn`. `C5_PRINT_STOP` resets the mapping. If the backup has no
-filament, the prompt appears instead. If the switch fails, the print stays paused
-and the prompt comes back.
+runs out, the print doesn't pause: it stops after its current line, retracts the
+same way, lifts the nozzle 5 mm and switches to the backup without asking.
+`C5_FILAMENT_RUNOUT TOOL=n TO=m` runs the same switch as the prompt's **Switch to
+Tm**, which resumes printing. Later `Tn` commands in the file go to Tm (`SET_MAP`),
+and so do `M104`/`M109 Tn`. `C5_PRINT_STOP` resets the mapping. If the backup has
+no filament, the print pauses and the prompt appears instead. If the switch fails,
+the print pauses.
 
 AFC calls all of this from the filament sensor's background callback. It first
 lets the print finish its current line and saves that position. Only then does it
-run `PAUSE` and `C5_FILAMENT_RUNOUT` as normal G-code, as Klipper's own runout
-handling does, so nothing else runs in the middle of the switch. `PAUSE` lifts the
-nozzle 5 mm before the head travels to the dock.
+run `C5_FILAMENT_RUNOUT` (after `PAUSE` when there's no backup) as normal G-code,
+as Klipper's own runout handling does, so nothing else runs in the middle of the
+switch. `PAUSE` lifts the nozzle 5 mm before the head travels to the dock.
 
 For standalone loading, insert filament manually until AFC reports the
 toolhead sensor loaded. `C5_PREPARE_LOAD_T0` through `C5_PREPARE_LOAD_T3`
