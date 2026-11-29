@@ -388,13 +388,16 @@ class PrintStartPreheatTests(unittest.TestCase):
                 "filament_detected": True}
         # T0 from TOOLS, T2 and T3 only from the slicer's used tools; the
         # first tool (T1) is not set to idle.
-        out = render_print_start(printer, {
+        out = steps(render_print_start(printer, {
             "TOOL": "1", "TOOLS": "0,1", "HOTEND": "220",
-            "USED_TOOLS": "1,3,2", "IDLE0": "150", "IDLE1": "160", "IDLE3": "170"})
+            "USED_TOOLS": "1,3,2", "IDLE0": "150", "IDLE1": "160", "IDLE3": "170"}))
         park = out.index("SMART_PARK")
-        self.assertEqual(out[park + 1:park + 5], [
+        # at most two heat at a time: the next pair waits for the first
+        self.assertEqual(out[park + 1:park + 7], [
             "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=150.0",
             "SET_HEATER_TEMPERATURE HEATER=extruder2 TARGET=100.0",
+            "TEMPERATURE_WAIT SENSOR=extruder MINIMUM=148.0",
+            "TEMPERATURE_WAIT SENSOR=extruder2 MINIMUM=98.0",
             "SET_HEATER_TEMPERATURE HEATER=extruder3 TARGET=170.0",
             "SET_HEATER_TEMPERATURE HEATER=extruder1 TARGET=220.0"])
 

@@ -10,8 +10,8 @@ CONFIG = ROOT / "config"
 MENUS = CONFIG / "printer.macro.cfg"
 SCREENS = (CONFIG / "grumpyscreen.cfg", ROOT / "grumpyscreen" / "grumpyscreen.cfg")
 # Commands that come from Python modules rather than gcode_macro sections, and
-# OC_PLUGINS, which oc-plugin sync writes into config/plugins/ on the printer.
-NATIVE = {"DOCK_EXISTING_TOOL", "C5_BED_SOAK", "OC_PLUGINS"}
+# OC_PLUGINS/OC_PLUGIN_MARKET, which oc-plugin sync writes into config/plugins/ on the printer.
+NATIVE = {"DOCK_EXISTING_TOOL", "C5_BED_SOAK", "OC_PLUGINS", "OC_PLUGIN_MARKET"}
 
 
 def all_macros():
