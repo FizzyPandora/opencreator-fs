@@ -18,8 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: bash .github/scripts/release-per-commit.sh
+      - run: bash .github/scripts/release-per-push.sh
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}

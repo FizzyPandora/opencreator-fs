@@ -22,11 +22,10 @@ them. Updated startup scripts take effect after a printer reboot. Details:
 
 ## Releases
 
-Every commit pushed to `main` gets its own GitHub release, numbered `0.1.x` in
-order (`v0.1.0`, `v0.1.1`, ...), with the commit message as its notes. A push
-with several commits gets one release per commit, oldest first; a merge counts
-as one commit. A new branch or a force push only releases the new head. Other
-branches get no releases, and neither does a commit with `-nover` in its
-message (as its own word, e.g. `fix typo -nover`).
-`.github/workflows/release.yml` runs `.github/scripts/release-per-commit.sh`
-for this.
+Every push to `main` gets one GitHub release and tag, numbered `0.1.x` in order
+(`0.1.0`, `0.1.1`, ...), however many commits it has. Its notes list every
+commit since the previous release, oldest first; a merge counts as one commit.
+Other branches get no releases, and neither does a push whose newest commit has
+`-nover` in its message (as its own word, e.g. `fix typo -nover`); its commits
+are listed in the next release instead. `.github/workflows/release.yml` runs
+`.github/scripts/release-per-push.sh` for this.
