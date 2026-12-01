@@ -43,6 +43,16 @@ For each template it keeps a copy of the last version it applied, the **base**
 5. **Both changed the same lines:** a conflict. The live file is left exactly as it was,
    and the attempted merge, with `<<<<<<<` markers, goes beside it as `<file>.conflict`.
    Resolve it by hand, copy it over, and restart Klipper.
+6. **Urgent updates:** when a commit not yet applied has `--urgent` in its message, a
+   file that would conflict (5., or no baseline below) takes the new template instead.
+   Your copy is saved beside it as `<file>.mine`, and its `SAVE_CONFIG` block is
+   carried over. For fixes a half-merged config would break, like a macro one file
+   calls and a conflicted file defines (`_OC_TOOL_SWAP`). Without the last applied
+   commit in the checkout, only the newest commit's message counts.
+
+The updater restarts itself when an update replaces `opencreator_updater.py`, so a
+new updater (and an urgent fix in it) runs within a minute, not after a reboot.
+Updaters from before that only switch to the new one at the next reboot.
 
 **No base yet** (an old install, or a file the updater hasn't seen): it looks
 through the template's git history for a version your live file is an unedited
