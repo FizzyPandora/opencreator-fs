@@ -27,6 +27,11 @@ from pathlib import Path
 # re-recover bases from git history, after some installs got wrong ones).
 MERGE_VERSION = "2"
 SAVE_CONFIG = re.compile(rb"^#\*# <-* SAVE_CONFIG -*>", re.M)
+# "--urgent" in an opencreator-fs commit message: configs that conflict take
+# the update anyway (the user's copy is kept as <file>.mine). For fixes a
+# half-merged config would break, like a macro one file calls and a
+# conflicted file defines.
+URGENT = re.compile(rb"(^|\s)--urgent(\s|$)")
 MOONRAKER = "http://127.0.0.1:7125"
 
 # printer SoC
@@ -280,8 +285,10 @@ class Updater:
             return -1, r.stderr
         return r.returncode, r.stdout
 
-    def merge_configs(self, template_dir: Path):
-        """Returns (changed, conflicts)."""
+    def merge_configs(self, template_dir: Path, urgent=False):
+        """Returns (changed, conflicts). urgent: a file that would conflict takes
+        the template instead, its SAVE_CONFIG block kept and the user's copy
+        saved as <file>.mine."""
         changed, conflicts = False, []
         migration = self._read(self.merge_version) != MERGE_VERSION
         templates = self.templates(template_dir)
@@ -320,6 +327,10 @@ class Updater:
                             continue
                         # No exact match: keep the known base and merge onto the edits.
                     else:
+                        if urgent:
+                            self.take_update(name, live, live_data, base, tmpl, "no safe historical baseline")
+                            changed = True
+                            continue
                         conflicts.append(name)
                         self.log("%s: CONFLICT -- no safe historical baseline (lookup status %d); "
                                  "leaving live and base untouched; the new template is %s"
@@ -331,6 +342,10 @@ class Updater:
                     self.publish(name, live, merged, base, tmpl)
                     conflict_file.unlink(missing_ok=True)
                     self.log("%s: merged" % name)
+                    changed = True
+                elif rc > 0 and urgent:
+                    self.take_update(name, live, live_data, base, tmpl, "your edits and the update change the same lines")
+                    conflict_file.unlink(missing_ok=True)
                     changed = True
                 elif rc > 0:
                     # Never conflict markers in a file Klipper reads: the attempt goes beside it.
@@ -347,6 +362,20 @@ class Updater:
         if self.ensure_model_file():
             changed = True
         return changed, conflicts
+
+    def take_update(self, name, live: Path, live_data: bytes, base: Path, tmpl: bytes, why: str):
+        """An urgent update over a conflict: the template, with the live file's
+        SAVE_CONFIG block, replaces the live file; the user's copy is <file>.mine."""
+        mine = live.with_name(live.name + ".mine")
+        write_atomic(mine, live_data)
+        data = live_data.replace(b"\r", b"")
+        m = SAVE_CONFIG.search(data)
+        new = tmpl
+        if m:
+            new = tmpl.rstrip(b"\n") + b"\n\n" + data[m.start():]
+        self.publish(name, live, new, base, tmpl)
+        self.log("%s: URGENT update -- %s; took the update, your copy is %s"
+                 % (name, why, mine.name))
 
     def ensure_model_file(self) -> bool:
         """printer.base.cfg only gets the Pro hardware through printer.model.cfg.
@@ -388,6 +417,21 @@ class Updater:
             shutil.rmtree(self._work, ignore_errors=True)
             self._work = None
         self._history = None
+
+    def urgent(self) -> bool:
+        """True when a commit not yet applied says --urgent. Without the last
+        applied commit in the checkout (shallow, or never applied), only the
+        newest commit's message counts."""
+        applied = self._read(self.applied)
+        try:
+            if applied:
+                try:
+                    return bool(URGENT.search(self.git("log", "--format=%B", applied + "..HEAD")))
+                except UpdateError:
+                    pass
+            return bool(URGENT.search(self.git("log", "-1", "--format=%B", "HEAD")))
+        except (UpdateError, OSError):
+            return False
 
     @staticmethod
     def _read(path: Path) -> str:
@@ -650,7 +694,10 @@ class SocUpdater(Updater):
         self.log("applying opencreator-fs %s" % head)
         self._transient = False
         try:
-            changed, conflicts = self.merge_configs(self.repo / self.template_rel)
+            urgent = self.urgent()
+            if urgent:
+                self.log("urgent update: configs that conflict take the update (your copy is kept as .mine)")
+            changed, conflicts = self.merge_configs(self.repo / self.template_rel, urgent=urgent)
             self.record_success(conflicts, head)
         finally:
             self.cleanup()
@@ -842,6 +889,10 @@ class SocUpdater(Updater):
                 break
             except Exception:
                 time.sleep(5)
+        # sync_loopscript replaces this file; a new updater must run at once, not
+        # after the next reboot (an urgent config fix is only in the new code).
+        own = Path(__file__).resolve()
+        started = own.read_bytes() if own.is_file() else None
         while True:
             # Kalico and the MCU firmware go ahead even when a config didn't merge:
             # Klipper breaks when they fall out of step, not over a config conflict.
@@ -849,6 +900,13 @@ class SocUpdater(Updater):
                 self.apply()
             except Exception as e:              # keep watching whatever happens
                 self.log("update failed: %s" % e)
+            try:
+                if started is not None and own.is_file() and own.read_bytes() != started:
+                    self.log("the updater itself was updated; restarting it")
+                    os.execv(sys.executable, [sys.executable, str(own)] + sys.argv[1:])
+            except OSError as e:
+                self.log("updater restart failed (%s); the new one runs after a reboot" % e)
+                started = None
             try:
                 self.sync_kalico()
             except Exception as e:
@@ -897,7 +955,7 @@ class PiUpdater(Updater):
         except UpdateError:
             head = None
         try:
-            _, conflicts = self.merge_configs(self.repo / self.template_rel)
+            _, conflicts = self.merge_configs(self.repo / self.template_rel, urgent=self.urgent())
             self.record_success(conflicts, head)
         finally:
             self.cleanup()
