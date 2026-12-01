@@ -147,7 +147,7 @@ class PrintStartMappingTests(unittest.TestCase):
         self.assertIn('TOOL="3" HOTEND3="240"', output)
 
 
-def render_runout(name, tool, sensors, temp=220):
+def render_runout(name, tool, sensors, temp=220, commands=()):
     printer = {
         "gcode_macro C5_FILAMENT_RUNOUT": {
             "tool": tool, "temp": temp, "load_length": 120, "load_speed": 8,
@@ -156,6 +156,7 @@ def render_runout(name, tool, sensors, temp=220):
         "extruder1": {"target": 216.},
         "extruder2": {"target": 217.},
         "extruder3": {"target": 218.},
+        "gcode": {"commands": {command: {} for command in commands}},
     }
     printer.update(sensors)
     return macro_template(FILAMENT_CONFIG, name).render(
@@ -163,9 +164,10 @@ def render_runout(name, tool, sensors, temp=220):
 
 
 class RunoutWaitTests(unittest.TestCase):
-    def render_runout_macro(self, params):
+    def render_runout_macro(self, params, z=10.):
         return macro_template(FILAMENT_CONFIG, "C5_FILAMENT_RUNOUT").render(
-            printer={"extruder1": {"target": 220., "can_extrude": True}},
+            printer={"extruder1": {"target": 220., "can_extrude": True},
+                     "toolhead": {"position": {"z": z}, "axis_maximum": {"z": 300.}}},
             params=params, retract_length=100, retract_speed=10)
 
     def test_runout_without_backup_waits_at_the_bucket(self):
@@ -175,10 +177,14 @@ class RunoutWaitTests(unittest.TestCase):
         self.assertLess(output.index("C5_MOVE_TO_PURGE_BUCKET"),
                         output.index("_OC_RUNOUT_PROMPT"))
 
-    def test_runout_with_backup_goes_straight_to_the_switch(self):
+    def test_runout_with_backup_lifts_then_switches_without_pausing(self):
         output = self.render_runout_macro({"TOOL": "1", "TO": "2"})
-        self.assertIn("_OC_RUNOUT_SWITCH TO=2", output)
+        self.assertLess(output.index("G1 E-100"), output.index("G1 Z5"))
+        self.assertLess(output.index("G1 Z5"), output.index("_OC_RUNOUT_SWITCH TO=2"))
         self.assertNotIn("C5_MOVE_TO_PURGE_BUCKET", output)
+        self.assertNotIn("PAUSE", [line.strip() for line in output.splitlines()])
+        # no lift past the top of Z
+        self.assertNotIn("G1 Z5", self.render_runout_macro({"TOOL": "1", "TO": "2"}, z=297.))
 
     def test_prompt_loads_only_from_the_button(self):
         output = render_runout("_OC_RUNOUT_PROMPT", 1, {})
@@ -192,6 +198,20 @@ class RunoutWaitTests(unittest.TestCase):
         })
         self.assertIn("C5_TOOL_PURGE LENGTH=120 SPEED=8", output)
         self.assertLess(output.index("C5_TOOL_PURGE"), output.index("RESUME"))
+
+    def test_load_clears_the_new_filament_mark_after_its_purge(self):
+        sensors = {"filament_switch_sensor extruder1_tool_start": {
+            "filament_detected": True}}
+        output = render_runout("_OC_RUNOUT_LOAD_CONTINUE", 1, sensors,
+                               commands=("C5_CLEAR_NEED_PURGE",))
+        self.assertLess(output.index("C5_TOOL_PURGE"),
+                        output.index("C5_CLEAR_NEED_PURGE T=1"))
+        self.assertLess(output.index("C5_CLEAR_NEED_PURGE T=1"),
+                        output.index("RESUME"))
+        # an older Kalico without the command still loads and resumes
+        output = render_runout("_OC_RUNOUT_LOAD_CONTINUE", 1, sensors)
+        self.assertNotIn("C5_CLEAR_NEED_PURGE", output)
+        self.assertIn("RESUME", output)
 
 
 class RunoutFilamentTests(unittest.TestCase):

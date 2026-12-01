@@ -416,19 +416,25 @@ calibration uses to confirm it is removed: the pin heights at
 than `plate_check_min_delta`. It travels between the probe points at
 `plate_check_travel_speed` (default 100 mm/s). A missing plate stops the print before anything
 heats. Pass `BUILDPLATE_CHECK=0` to skip it for one job. With all heads parked, it homes normally,
-selects only the requested `TOOL` or listed `TOOLS` through `AFC_SELECT_TOOL`,
-heats each selected tool,
+selects the requested `TOOL`, every listed `TOOLS` and every `USED_TOOLS`
+tool through `AFC_SELECT_TOOL` in turn, heats each one,
 optionally runs the `C5_FLOW_STROKES` bucket flow check, then runs
-`C5_TOOL_PURGE` at the configured bucket at X276.5/Y260 before cooldown at
-X266.5/Y13.8. Only prepared tools need filament and fitted nozzles. To
+`C5_TOOL_PURGE` at the configured bucket at X276.5/Y260, leaves the bucket
+with `C5_LEAVE_PURGE_BUCKET` and docks hot, as a tool change does, with its
+heater set to the 100 °C preheat (or its print temperature if that is lower).
+There is no wiper cooldown at print start. Only prepared tools need filament and fitted nozzles: a used
+tool with no filament at its tool-start switch cancels the print before
+anything heats. To
 prepare multiple tools at startup, pass an explicit list such as
 `C5_PRINT_START TOOL=3 TOOLS=1,3 BED=60 HOTEND=220`; the selected `TOOL`
 must be in `TOOLS`. By default each listed tool uses `HOTEND`; pass
 `HOTEND0` through `HOTEND3` when their materials need different temperatures.
-Automatic virtual-SD startup physically prepares only the initial tool;
-its MPC material setup covers all four tools independently. Both
+Automatic virtual-SD startup prepares every tool the file uses: the initial
+tool from `TOOL`, the others from `USED_TOOLS`, each at its own first-layer
+temperature (`HOTEND0=`–`HOTEND3=`). Its MPC material setup covers all four
+tools independently. Both
 bucket-bound moves approach
-through X250/Y250; cooldown leaves through that waypoint. The purge command checks that a
+through X250/Y250; `C5_LEAVE_PURGE_BUCKET` leaves through that waypoint. The purge command checks that a
 tool is physically attached and its hotend permits extrusion, then activates
 that hotend's logical extruder before feeding. There is one shared physical
 extrusion motor; the four logical selections provide the hotend contexts.
@@ -446,7 +452,8 @@ MCU pins. Flow and purge start on by default
 (`flow_calibration_default` and `purge_default` in `printer.creator5.cfg`)
 and control the next print. Turning purge off skips preparation
 purges; if flow calibration is also off, the used-tool preparation loop is
-skipped entirely. The purge line in front of the print has its own switch,
+skipped entirely, except for a tool with new filament that wasn't loaded
+(see "New filament at print start"). The purge line in front of the print has its own switch,
 **purge_line** (default on, `purge_line_default`), toggled with
 `C5_MISC_PURGE_LINE_ON`/`C5_MISC_PURGE_LINE_OFF` or per job with
 `C5_PRINT_START ... PURGE_LINE=0`. **purge_line_all_tools** (default off,
@@ -473,10 +480,10 @@ in `/usr/data/opencreator/klipper/config/c5_misc_variables.cfg`. Bed leveling de
 changed. The slicer can
 override flow calibration, purge, and bed leveling per job using
 `C5_PRINT_START ... FLOW_CALIBRATION=1 PURGE=1 BED_LEVELING=1` (or `=0`). Print start
-homes XY, docks an attached head, then homes Z. It picks up and primes only
-the tool IDs in `TOOLS` (or just `TOOL` when `TOOLS` is omitted), optionally
-checking each selected tool's flow over the bucket,
-and docks each after cooldown. It then probes a fresh bed mesh if leveling is
+homes XY, docks an attached head, then homes Z. It picks up and primes
+the tool IDs in `TOOLS` (or just `TOOL` when `TOOLS` is omitted) and in
+`USED_TOOLS`, optionally checking each selected tool's flow over the bucket,
+and docks each straight after its purge. It then probes a fresh bed mesh if leveling is
 enabled (otherwise loads a saved `default` mesh if present), probes the bed
 center, picks the head back up, prints a purge line (when **purge_line** is
 on), and enters the file.
@@ -488,8 +495,11 @@ chamber. The automatic virtual-SD start passes `CHAMBER=` from the first
 `M141`/`M191 S` above zero in the file's start, otherwise from Orca's
 `; chamber_temperature` for the used slots that have
 `; activate_chamber_temp_control` on.
-Each nozzle is cooled before docking; the requested print nozzle is reheated
-before the final purge line.
+Print start docks each nozzle hot and lets it cool in the dock: after the
+bucket purge to the 100 °C preheat, after an extra tool's purge line to its
+`IDLEn` (or 100 °C). The requested print nozzle is reheated before the final
+purge line. Filament loading and extruder rotation calibration still cool at
+the wiper (`C5_COOL_FOR_DOCK`).
 The final heat-up waits parked at X265 Y20 Z2.5 (`_OC_PRINT_PARK`, variables
 `x`, `y`, `z` and `pullback_x`). That spot can only be reached through X256:
 the head pulls back to X256, then moves to Y20, then to X265. When the print
@@ -583,9 +593,30 @@ AFC's `custom_tool_swap` and `custom_unselect` entries route
 physical changes into the Klippy safety coordinator. `custom_tool_swap` goes
 through `_OC_TOOL_SWAP`, which adds the notower bucket purge, see
 [CREATOR5_NOTOWER.md](CREATOR5_NOTOWER.md). AFC's
-`enable_standalone_purge` is disabled to avoid a second purge. The stock
+`enable_standalone_purge` is on for each tool, but AFC purges nothing itself
+(`poop` is off). It only marks new filament: when filament is pushed into a
+tool without a load, AFC sets that lane's `need_purge`, and print start
+purges it (see "New filament at print start" below). The stock
 filament presence pins belong to AFC; the filament motion encoders remain
 in `printer.filament.cfg`.
+
+**New filament at print start.** Filament put into a tool by hand, without a
+load (the Load button, `TOOL_LOAD`, `CHANGE_TOOL`, `C5_LOAD_FILAMENT` or the
+Load menu), hasn't been pushed through the nozzle. AFC sees it go in at the
+tool-start switch and marks the lane (`need_purge`, kept in `AFC.var` across
+restarts). The mark is only set while AFC is ready and that tool isn't
+printing, so a restart with filament already in doesn't mark anything.
+`creator5_toolchanger` reports the marks as `need_purge` (one per tool) in
+its status. At print start, each used tool that is marked goes to the bucket
+even when flow calibration and purge are both off, and purges the length a
+load purges: `variable_auto_load_filament` of `C5_LOAD_FILAMENT` in
+`printer.filament.cfg` (80 mm). With purge on, a marked tool purges that
+length instead of `purge_length`. The console shows a line such as
+`T1: new filament, purging 80 mm`. After the purge, `C5_CLEAR_NEED_PURGE
+T=<0-3>` clears the mark. A finished load clears it too (the load's Yes
+confirm, a feed while paused, and the runout Load), so a tool loaded through
+AFC gets no extra purge. Changing the material or colour in AFC without new
+filament isn't detected.
 
 The Creator 5 AFC profile disables the unused TD-1 reader check,
 virtual-lane filament-weight timer, feeder quiet-mode switch, and AFC macro
@@ -634,18 +665,19 @@ The lengths are variables on `[gcode_macro C5_FILAMENT_RUNOUT]`.
 
 **Infinite spool:** give a tool a backup in AFC (the lane's runout setting in
 Fluidd/Mainsail, or `SET_RUNOUT LANE=extruder RUNOUT=extruder2`). When that tool
-runs out, the print pauses and retracts the same way, then switches to the backup
-without asking: `C5_FILAMENT_RUNOUT TOOL=n TO=m` runs the same switch as the
-prompt's **Switch to Tm**. Later `Tn` commands in the file go to Tm (`SET_MAP`), and
-so do `M104`/`M109 Tn`. `C5_PRINT_STOP` resets the mapping. If the backup has no
-filament, the prompt appears instead. If the switch fails, the print stays paused
-and the prompt comes back.
+runs out, the print doesn't pause: it stops after its current line, retracts the
+same way, lifts the nozzle 5 mm and switches to the backup without asking.
+`C5_FILAMENT_RUNOUT TOOL=n TO=m` runs the same switch as the prompt's **Switch to
+Tm**, which resumes printing. Later `Tn` commands in the file go to Tm (`SET_MAP`),
+and so do `M104`/`M109 Tn`. `C5_PRINT_STOP` resets the mapping. If the backup has
+no filament, the print pauses and the prompt appears instead. If the switch fails,
+the print pauses.
 
 AFC calls all of this from the filament sensor's background callback. It first
 lets the print finish its current line and saves that position. Only then does it
-run `PAUSE` and `C5_FILAMENT_RUNOUT` as normal G-code, as Klipper's own runout
-handling does, so nothing else runs in the middle of the switch. `PAUSE` lifts the
-nozzle 5 mm before the head travels to the dock.
+run `C5_FILAMENT_RUNOUT` (after `PAUSE` when there's no backup) as normal G-code,
+as Klipper's own runout handling does, so nothing else runs in the middle of the
+switch. `PAUSE` lifts the nozzle 5 mm before the head travels to the dock.
 
 For standalone loading, insert filament manually until AFC reports the
 toolhead sensor loaded. `C5_PREPARE_LOAD_T0` through `C5_PREPARE_LOAD_T3`
