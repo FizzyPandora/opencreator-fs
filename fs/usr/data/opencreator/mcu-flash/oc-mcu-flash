@@ -57,7 +57,14 @@ if [ -n "$names" ]; then
     r=$(curl -s -m 10 -X POST "$MR/printer/gcode/script?script=C5_MCU_BOOTLOADER%20BOARDS=$names")
     case "$r" in
         *'"result"'*) ;;
-        *) die "C5_MCU_BOOTLOADER failed: $(echo "$r" | sed -n 's/.*"message": *"\([^"]*\)".*/\1/p')" ;;
+        *)
+            # Klipper isn't connected (e.g. a mainboard flashed with the wrong
+            # baud never answers). The IAP boards can't be put in their
+            # bootloader without it, but the mainboard is flashed over ISP and
+            # needs no Klipper, so warn and go on instead of dying: that's the
+            # recovery path for a dead mainboard.
+            say "C5_MCU_BOOTLOADER unavailable (Klipper not connected?); flashing the mainboard over ISP anyway"
+            ;;
     esac
     sleep 2
 fi
