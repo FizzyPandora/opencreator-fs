@@ -12,7 +12,12 @@ correction with the toolhead accelerometer:
 4. Runs `MCLIB_RIPPLE_CALIBRATE` for stepper_x, then stepper_y (Kalico
    `mclib_ripple`, about two and a half minutes a motor), docks T0 and runs
    `SAVE_CONFIG`, which writes `vfa_<n>` and `vfa_delay` under
-   `[mclib stepper_x]` / `[mclib stepper_y]` and restarts Klipper.
+   `[mclib stepper_x]` / `[mclib stepper_y]` and restarts Klipper. Each motor
+   starts with a quick sweep (20 speeds over 10-150 mm/s, about 35 s) and is
+   calibrated at the up to 4 speeds where it vibrates most; usually where its
+   harmonics cross the frame resonance (around 13, 27, 50-55 and 95 mm/s on a
+   Creator 5 Pro). With nothing clearly above noise it uses 8, 15, 30, 60 and
+   120 mm/s.
 
 `AXIS=X` or `AXIS=Y` calibrates one motor; the other keeps its correction.
 `SAVE=0` leaves saving for later. The board fans are held at 50% while it
