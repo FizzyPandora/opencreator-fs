@@ -23,13 +23,26 @@ for tag in $(git tag -l "$prefix*"); do
 done
 tag=$prefix$((last + 1))
 
-# The notes list every commit since the previous release, oldest first, so a
-# push of several commits (and any skipped with -nover) shows up in one. The
-# first release, or one after a force push dropped the last, lists just the head.
-if (( last >= 0 )) && git merge-base --is-ancestor "$prefix$last" "$head"; then
-    range=("$prefix$last..$head")
-else
-    range=(-1 "$head")
-fi
-git log --first-parent --reverse --format='- %s (%h)' "${range[@]}" \
-    | gh release create "$tag" --target "$head" --title "$tag" --notes-file -
+# The notes list every change since 0.1.0, newest release first, each under its
+# version: this release's commits (a push of several, and any skipped with
+# -nover), then each earlier 0.1.x release's. The first release, or one after a
+# force push dropped the last, lists just the head. -nover and --urgent are
+# left out of the subjects.
+commits() {
+    git log --first-parent --reverse --format='- %s (%h)' "$@" \
+        | sed -E 's/( --urgent| -nover)+ \(([0-9a-f]+)\)$/ (\2)/'
+}
+{
+    echo "### $tag"
+    if (( last >= 0 )) && git merge-base --is-ancestor "$prefix$last" "$head"; then
+        commits "$prefix$last..$head"
+        for (( n = last; n >= 1; n-- )); do
+            if git rev-parse -q --verify "refs/tags/$prefix$((n - 1))" >/dev/null; then
+                printf '\n### %s\n' "$prefix$n"
+                commits "$prefix$((n - 1))..$prefix$n"
+            fi
+        done
+    else
+        commits -1 "$head"
+    fi
+} | gh release create "$tag" --target "$head" --title "$tag" --notes-file -
