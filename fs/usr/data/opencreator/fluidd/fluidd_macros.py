@@ -2,12 +2,16 @@
 # Brings macros OpenCreator ships in a Fluidd category (macros.json) to printers
 # whose Fluidd macro settings already exist: macros.json only seeds a new
 # printer, so a macro added by an update would otherwise land uncategorised.
-# Macros the user already has an entry for stay where they put them.
+# Macros the user already has an entry for stay where they put them. Macros
+# OpenCreator removed are hidden: a config the update couldn't merge may still
+# define them.
 # Usage: fluidd_macros.py <Moonraker database item URL> <macros.json>
 import json
 import sys
 import urllib.request
 import uuid
+
+RETIRED = ("VFA_COMPENSATION", "VFA_COMPENSATION_GRAPH", "VFA_MOTORS_MENU")
 
 
 def merge(seed, current):
@@ -33,6 +37,17 @@ def merge(seed, current):
         stored.append(dict(macro, categoryId=cat["id"]))
         have.add(name.upper())
         changed = True
+    # Hidden where they used to be, under Calibrations
+    home = next((c["id"] for c in cats if c.get("name") == "Calibrations"), None)
+    for name in RETIRED:
+        entry = next((m for m in stored if m.get("name", "").upper() == name), None)
+        if entry is None and home is not None:
+            stored.append({"alias": "", "visible": False, "disabledWhilePrinting": True,
+                           "color": "", "categoryId": home, "name": name})
+            changed = True
+        elif entry is not None and entry.get("visible", True):
+            entry["visible"] = False
+            changed = True
     return current, changed
 
 

@@ -58,6 +58,17 @@ class FluiddMacrosTest(unittest.TestCase):
         self.assertIn("VFA_GRAPH_MENU", names)
         self.assertFalse({"VFA_COMPENSATION", "VFA_COMPENSATION_GRAPH"} & {m["name"] for m in SEED["stored"]})
 
+    def test_removed_macros_are_hidden(self):
+        # a printer whose printer.vibration.cfg conflicted still defines them
+        value = self.older_printer()
+        cal = next(c["id"] for c in value["categories"] if c["name"] == "Calibrations")
+        value["stored"].append({"alias": "", "visible": True, "disabledWhilePrinting": False,
+                                "color": "", "categoryId": cal, "name": "VFA_COMPENSATION_GRAPH"})
+        value, changed = fluidd_macros.merge(SEED, value)
+        hidden = {m["name"] for m in value["stored"] if m["visible"] is False}
+        self.assertTrue({"VFA_COMPENSATION", "VFA_COMPENSATION_GRAPH", "VFA_MOTORS_MENU"} <= hidden)
+        self.assertFalse(fluidd_macros.merge(SEED, value)[1])
+
 
 if __name__ == "__main__":
     unittest.main()
