@@ -151,9 +151,15 @@ Over SSH on the printer, `oc-tunneled`:
 
 1. pulls the opencreator-fs checkout (`/usr/data/opencreator/opencreator-fs`) to the newest
    commit of its branch, the way Moonraker's update manager does on a SoC install;
-2. runs `opencreator_updater.py soc --tunneled`, which updates OpenCreator's own folders as
+2. brings the socat bridge (`/usr/prog/c5-tunnel-socat`) up to date from opencreator-tunnel's
+   `printer-socat` (a shallow checkout in `/usr/data/opencreator/opencreator-tunnel`): `c5_socat.py`
+   after a Python 3.8 syntax check, `identify_monitor` rebuilt when its source changed. The
+   running bridge isn't restarted (nothing on the SoC can tell whether a print is running); the
+   new one starts at the next boot;
+3. runs `opencreator_updater.py soc --tunneled`, which updates OpenCreator's own folders as
    described [above](#opencreators-own-folders-soc), including `tunneled` and the bridge's
-   startup scripts.
+   startup scripts. A new `oc-tunneled` itself arrives this way, so the first run after an
+   `oc-tunneled` change only takes effect from the run after it.
 
 Klipper and its config are on the SBC, which has its own updater, so configs, Kalico and MCU
 firmware are left alone. New startup scripts run from the next boot. `tunneled.sh` links the
