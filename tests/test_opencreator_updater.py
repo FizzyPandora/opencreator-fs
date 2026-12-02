@@ -408,6 +408,7 @@ class McuSyncTest(unittest.TestCase):
         self.s = up.SocUpdater(config_dir=self.tmp / "config", clone=self.tmp / "clone",
                                ocdir=self.tmp / "oc", log_path=self.tmp / "log")
         self.s.api = self.api
+        self.s.live_flash = True
 
     def api(self, path, method="GET", body=None, timeout=10):
         if "print_stats" in path:
@@ -508,6 +509,29 @@ class McuSyncTest(unittest.TestCase):
         self.s.sync_mcu()
         self.assertEqual((pending / "flash.sh").read_text(), "installer\n")
         self.assertFalse((pending / "eBoard.hex").exists())
+        # Nor flashed live while the power-on flash is queued
+        self.assertEqual(self.flashed_sets(), [])
+
+    def test_stock_kernel_queues_for_power_on(self):
+        self.hexes(**{"eBoard.hex": b"e1", "mainBoardGD.hex": b"m1"})
+        self.set_flasher()
+        self.stock_tools()
+        self.s.live_flash = False
+        self.s.sync_mcu()
+        self.s.sync_mcu()
+        self.assertEqual(self.flashed_sets(), [])
+        pending = self.tmp / "oc" / "mcu-flash-pending"
+        self.assertEqual(sorted(p.name for p in pending.iterdir()),
+                         ["IAPCommand", "ISPCommand", "SHA256SUMS", "eBoard.hex",
+                          "flash.sh", "mainBoardGD.hex"])
+        self.assertEqual((self.tmp / "log").read_text().count("staged for flashing"), 1)
+        # The power-on flash clears the folder: the same files aren't queued again
+        shutil.rmtree(pending)
+        self.s.sync_mcu()
+        self.assertFalse(pending.exists())
+        self.hexes(**{"eBoard.hex": b"e2"})
+        self.s.sync_mcu()
+        self.assertTrue((pending / "flash.sh").exists())
 
     def test_not_during_a_print(self):
         self.hexes(**{"eBoard.hex": b"e1"})
