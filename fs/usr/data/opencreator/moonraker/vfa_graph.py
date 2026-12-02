@@ -9,12 +9,13 @@ import csv
 import math
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shaper_graph import (Image, ImageDraw, font, text, text_tile, styled_line,
                           CYCLE, LIGHT)
 
-W, H = 1500, 1340
+W, H = 1500, 1300
 # the legend sits right of the ripple plots, clear of their lines
 LEFT, RIGHT = 130, 340
 MINOR = (236, 236, 236)
@@ -146,6 +147,11 @@ def main():
     x0, x1 = LEFT, W - RIGHT
     text(img, (W / 2, 28), 'VFA calibration: %s' % MOTORS.get(a.stepper, a.stepper),
          big, 'mt')
+    # When the sweeps were measured, from the newest of their files
+    measured = max(os.path.getmtime(base + n + '.csv') for n in ('before', 'after')
+                   if os.path.exists(base + n + '.csv'))
+    text(img, (W - 20, 20), 'OpenCreator  %s'
+         % time.strftime('%Y-%m-%d %H:%M', time.localtime(measured)), small, 'rt')
 
     # Ripple across speeds, one panel per direction
     present = {k: v for k, v in sweeps.items() if v}
@@ -204,12 +210,6 @@ def main():
         text(img, (cx - bar / 2 - 4, box3[3] + 8), 'before', small, 'mt')
         text(img, (cx + bar / 2 + 4, box3[3] + 8), 'after', small, 'mt')
         text(img, (cx, box3[3] + 32), name(k), normal, 'mt')
-    text(img, (x0, box3[3] + 72),
-         'One measurement of each. The same measurement repeated varies by about 10-30% '
-         'at low speeds, where the frame resonates,', small, 'lt')
-    text(img, (x0, box3[3] + 94),
-         'so small differences there are noise. The calibration keeps new corrections only '
-         'when they measure at least 10% better.', small, 'lt')
 
     os.makedirs(a.out_dir, exist_ok=True)
     out = os.path.join(a.out_dir, 'vfa_%s.png' % a.stepper)
