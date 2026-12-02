@@ -2,6 +2,7 @@ import copy
 import importlib.util
 import json
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -52,11 +53,14 @@ class FluiddMacrosTest(unittest.TestCase):
         self.assertIn("VFA_GRAPH_MENU", calibration_names(value))
         self.assertEqual(value["expanded"][-1], len(value["categories"]))
 
-    def test_the_seed_puts_both_vfa_menus_in_calibrations(self):
-        names = calibration_names(SEED)
-        self.assertIn("VFA_MENU", names)
-        self.assertIn("VFA_GRAPH_MENU", names)
-        self.assertFalse({"VFA_COMPENSATION", "VFA_COMPENSATION_GRAPH"} & {m["name"] for m in SEED["stored"]})
+    def test_every_vfa_and_shaper_macro_is_in_calibrations(self):
+        # anything left out lands uncategorised in Fluidd
+        configs = (ROOT / "fs" / "usr" / "data" / "config").glob("*.cfg")
+        macros = {m for cfg in configs for m in re.findall(
+            r"^\[gcode_macro ((?:VFA|CALIBRATE_INPUT_SHAPER|SHAPER)\w*)\]", cfg.read_text(encoding="utf-8"), re.M)}
+        self.assertTrue({"VFA_MOTORS", "VFA_MOTORS_GRAPH", "VFA_MENU", "VFA_GRAPH_MENU"} <= macros)
+        self.assertEqual(macros - set(calibration_names(SEED)), set())
+        self.assertFalse(set(fluidd_macros.RETIRED) & {m["name"] for m in SEED["stored"]})
 
     def test_removed_macros_are_hidden(self):
         # a printer whose printer.vibration.cfg conflicted still defines them
