@@ -18,6 +18,21 @@ correction with the toolhead accelerometer:
 `SAVE=0` leaves saving for later. The board fans are held at 50% while it
 measures (`fan_hold` in `[mclib_ripple]`).
 
+**VFA + Graphs** (`VFA_GRAPH_MENU`, or `VFA_MOTORS_GRAPH` in the console) does
+the same, and measures each motor across 10-150 mm/s
+(`MCLIB_RIPPLE_SWEEP`, harmonics 1, 2, 4, 6, 8) just before and just after its
+calibration. With the tool docked, `vfa_graph.py` draws
+`config/vfa/vfa_stepper_x.png` and `vfa_stepper_y.png`: each harmonic's ripple
+at every speed in both directions, before and after (readings within the
+measurement noise marked hollow), and each harmonic over all speeds above its
+noise level. It takes about 8 minutes. One measurement repeated varies by about
+10-30% at low speeds, where the frame resonates, so small differences there
+are noise.
+
+Both are in Fluidd's Calibrations. Printers set up before a macro was added to
+`fluidd/macros.json` get it there at the next start (`fluidd_macros.py`, run
+by `25-fluidd-macros.sh`); macros already placed stay where they are.
+
 Corrections saved before the lag-compensated mainboard firmware
 (`ripple_<n>`) are ignored. While a motor has only those, Kalico lists a
 Klipper warning and `_OC_VFA_RECALIBRATE_CHECK` shows a red console error and
